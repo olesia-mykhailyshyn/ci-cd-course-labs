@@ -20,5 +20,5 @@ variable "public_url" {
 
 variable "replicas" {
   type    = number
-  default = 2
+  default = 3
 }
