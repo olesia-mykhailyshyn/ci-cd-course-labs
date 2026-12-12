@@ -41,18 +41,18 @@ Each: what we chose, what we rejected, what it costs. Accepted 2026-11-28.
 - **Chose:** `url = var.public_url != "" ? var.public_url : "http://${var.bind_ip}:${var.port}"`. Locally there is no `public_url`, so the output is the loopback address the probe can reach; on the server the certificate step sets `TF_VAR_public_url` to the real `https://grizik.tech/<login>/`.
 - **Price:** one conditional.
 
-## ADR-08 · State: an empty `cloud {}`
+## ADR-08 · State: `backend "http"` on the course server
 
-- **Chose:** `backend.tf` is `terraform { cloud {} }`. Organization and workspace come from `TF_CLOUD_ORGANIZATION` and `TF_WORKSPACE`, set by the workflow.
-- **Rejected:** `backend "local"` (dies with the runner) and no backend at all (every run starts from nothing).
-- **Price:** the state lives in HashiCorp's cloud, where its secrets are readable in the UI (ADR-05).
+- **Chose:** `backend.tf` is `backend "http"` at `https://grizik.tech/tfstate/olesia-mykhailyshyn/lab-04`, with `lock_address`, `lock_method = "POST"` and `unlock_method = "DELETE"`. The password is not in the file: the workflow mints a one-hour OIDC token per run and passes it as `TF_HTTP_PASSWORD`.
+- **Why changed:** the lab first asked for HCP Terraform `cloud {}`. HashiCorp incident qne2h4f7 blocked free-tier accounts from creating an organization, so on 2026-12-09 the course moved state to its own http backend.
+- **Rejected:** `backend "local"` (dies with the runner), no backend at all (every run starts from nothing), and an http backend without `lock_address` (it then locks nothing, silently).
+- **Price:** the state, with its password (ADR-05), sits on the course server, readable by whoever runs it.
 
 ## ADR-09 · Deploy with the assignment's caller; apply on main
 
-- **Chose:** `.github/workflows/lab-04.yml` is the eight-line caller from the assignment. It plans on a pull request and applies on `main`. To deploy, the PR is merged to `main`; the submission is that merged PR, with a note in the issue.
-- **Rejected:** `mode: apply` to deploy from a branch. It breaks the plan-then-apply shape the lecture teaches.
-- **Price:** for this lab the PR is merged before review, unlike labs 1–3. Explained in the submission.
-- **Also:** `ensure_workspace: true` is passed, so the deploy workflow creates the HCP workspace `lab-04` in Local execution mode on the first run, instead of the student setting it by hand in the UI. One less manual step, and it guarantees the Local mode the server needs.
+- **Chose:** `.github/workflows/lab-04.yml` is the assignment's file: a `deploy` job calling the course workflow (no inputs, no secrets) and a `section · config` job. It plans on a pull request, applies on `main`, and applies on a manual run from any branch.
+- **Rejected:** `mode: apply` hard-coded on a branch. It breaks the plan-then-apply shape the lecture teaches.
+- **Price:** a manual run from the branch replaces whatever was deployed — there is one space and one state per student. The state lock stops two runs doing it at once.
 
 ## ADR-10 · Drift is its own workflow, targeting a web copy
 

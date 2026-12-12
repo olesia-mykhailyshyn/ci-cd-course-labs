@@ -27,15 +27,15 @@ The place the application will live, written as Terraform instead of clicked: on
 | `lab-04/terraform/main.tf` | providers, network, volume, images, db, web (count), proxy, random_password |
 | `lab-04/terraform/variables.tf` | `docker_host`, `port`, `bind_ip` (fixed names), `public_url`, `replicas` |
 | `lab-04/terraform/outputs.tf` | `url` (fixed name) |
-| `lab-04/terraform/backend.tf` | empty `cloud {}` |
+| `lab-04/terraform/backend.tf` | `backend "http"` on the course server, with a lock |
 | `lab-04/terraform/nginx.conf.tftpl` | proxy config, upstream generated with `%{ for }` |
 | `lab-04/terraform/web.conf` | web copy config: `/health` → ok, `/whoami` → `$hostname` |
-| `.github/workflows/lab-04.yml` | the deploy caller: plan on a PR, apply on main |
+| `.github/workflows/lab-04.yml` | the assignment's file: deploy (plan on a PR, apply on main) and `section · config` |
 | `.github/workflows/lab-04-drift.yml` | the drift experiment, run by hand |
 | `lab-04/DRIFT.md` | the drift write-up |
 | `lab-04/docs/SPEC.md`, `lab-04/docs/ADR.md` | this, and the decisions |
 
-`app.py` and the course's grader file are not ours to keep: the grader file at `.github/workflows/lab-04.yml` is replaced by our deploy caller, as the assignment says.
+`app.py` is not ours to keep. `.github/workflows/lab-04.yml` is the assignment's file as given.
 
 ## Contracts the grader fixes
 
@@ -47,7 +47,7 @@ The place the application will live, written as Terraform instead of clicked: on
 
 **Section 1 · the place** — `terraform apply` builds it from the files alone; `/health` is 200; several `/whoami` return more than one name; no `build`, no `local-exec`.
 
-**Section 2 · the state** — `backend.tf` is empty `cloud {}`; a second `plan` is empty; no state file in git history; `destroy` leaves nothing.
+**Section 2 · the state** — `backend.tf` is `backend "http"` with `lock_address`, POST/DELETE lock verbs and no credential; a second `plan` is empty; no state file in git history; `destroy` leaves nothing.
 
 **Section 3 · drift** — one web copy stopped outside Terraform; the URL keeps answering 200; `plan` exits 2 and proposes exactly one resource; `apply` repairs it; `DRIFT.md` records it.
 
@@ -62,11 +62,10 @@ The place the application will live, written as Terraform instead of clicked: on
 | L3 | the two workflows | `actionlint` clean; grader `config` section 0 fail |
 | L4 | docs: SPEC, ADR, DRIFT draft | reviewed |
 
-**On the server** — needs HCP and the roster.
+**On the server** — needs the roster. State is on the course server since 2026-12-09 (was HCP; HashiCorp incident qne2h4f7).
 
 | # | Block | Gate | Evidence |
 |---|---|---|---|
-| S1 | HCP org, token secret, org variable, workspace | — | — |
 | S2 | push branch, open PR | the deploy job plans on the PR | the plan |
 | S3 | merge to main | apply; `/health` 200; two copies | the live URL |
 | S4 | run `lab-04-drift` by hand | URL stays up, plan exit 2 one resource, apply repairs | screenshots |
