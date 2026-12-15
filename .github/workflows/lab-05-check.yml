@@ -1,0 +1,45 @@
+name: lab 5 · checks
+
+on:
+  push:
+    branches: [main]
+    paths: ["lab-05/**", ".github/workflows/lab-05*.yml"]
+  pull_request:
+    paths: ["lab-05/**", ".github/workflows/lab-05*.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: read
+
+jobs:
+  files:
+    name: "section · files"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }   # reads git history for committed state
+      - uses: kse-ci-cd-basics-course/catshop-grader/lab-05@v1
+        with:
+          section: files
+          path: lab-05
+
+  environments:
+    name: "section · environments"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: kse-ci-cd-basics-course/catshop-grader/lab-05@v1
+        with:
+          section: environments
+
+  live:
+    name: "section · live"
+    runs-on: ubuntu-24.04
+    # a pull request deploys nothing, so there is nothing new to visit
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: kse-ci-cd-basics-course/catshop-grader/lab-05@v1
+        with:
+          section: live
