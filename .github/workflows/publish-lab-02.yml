@@ -10,52 +10,36 @@ on:
       - "lab-02/**"
       - ".github/workflows/publish-lab-02.yml"
 
-env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/catshop
-  TAG: ${{ github.sha }}
+permissions:
+  contents: read
 
 jobs:
-  test:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: lab-02/requirements*.txt
-      - name: Install dependencies
-        working-directory: lab-02
-        run: pip install -r requirements.txt -r requirements-dev.txt
-      - name: Run the suite
-        working-directory: lab-02
-        run: python -m pytest tests -q
-
-  publish:
-    needs: test
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
+  build:
+    uses: ./.github/workflows/_build-and-test.yml
     permissions:
       contents: read
       packages: write
+    with:
+      python-version: "3.12"
+      image: ghcr.io/${{ github.repository_owner }}/catshop
+      lab-path: lab-02
+      push: ${{ github.event_name == 'push' }}
+
+  dockerhub:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - name: Build the image
-        run: |
-          docker build \
-            --label "org.opencontainers.image.revision=$TAG" \
-            --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
-            --tag "$IMAGE:$TAG" \
-            lab-02
-      - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
-      - name: Publish to GHCR
-        run: |
-          docker push "$IMAGE:$TAG"
-          docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Pull the image by digest
+        env:
+          IMAGE_REF: ${{ needs.build.outputs.image-ref }}
+        run: docker pull "$IMAGE_REF"
       - name: Log in to Docker Hub
         run: echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login --username "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
-      - name: Publish to Docker Hub
+      - name: Publish the same image to Docker Hub
+        env:
+          IMAGE_REF: ${{ needs.build.outputs.image-ref }}
+          HUB_REF: ${{ secrets.DOCKERHUB_USERNAME }}/catshop:${{ github.sha }}
         run: |
-          docker tag "$IMAGE:$TAG" "${{ secrets.DOCKERHUB_USERNAME }}/catshop:$TAG"
-          docker push "${{ secrets.DOCKERHUB_USERNAME }}/catshop:$TAG"
+          docker tag "$IMAGE_REF" "$HUB_REF"
+          docker push "$HUB_REF"
