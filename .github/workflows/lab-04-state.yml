@@ -1,0 +1,51 @@
+name: lab 4 state secret
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  read-state:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lab-04/terraform
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - name: mint the state credential
+        run: |
+          set -euo pipefail
+          tok=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=catshop-tfstate" | jq -r .value)
+          [ -n "$tok" ] && [ "$tok" != null ] || { echo "no OIDC token"; exit 1; }
+          echo "::add-mask::$tok"
+          echo "TF_HTTP_USERNAME=oidc" >> "$GITHUB_ENV"
+          echo "TF_HTTP_PASSWORD=$tok" >> "$GITHUB_ENV"
+
+      - name: terraform init
+        run: terraform init -no-color
+
+      - name: find the database password in the state
+        run: |
+          set -euo pipefail
+          terraform state pull > /tmp/state.json
+          pw=$(jq -r '.resources[] | select(.type=="random_password") | .instances[0].attributes.result' /tmp/state.json)
+          echo "::add-mask::$pw"
+          echo "state serial: $(jq .serial /tmp/state.json)"
+          echo "resource: random_password.db"
+          echo "attribute: result, plaintext, $(printf %s "$pw" | wc -c | tr -d ' ') characters"
+          echo "sha256 prefix: $(printf %s "$pw" | sha256sum | cut -c1-12)"
+          env_pw=$(jq -r '.resources[] | select(.type=="docker_container" and .name=="db") | .instances[0].attributes.env[] | select(startswith("POSTGRES_PASSWORD=")) | sub("POSTGRES_PASSWORD=";"")' /tmp/state.json)
+          echo "::add-mask::$env_pw"
+          if [ "$pw" = "$env_pw" ]; then echo "the same value is also in docker_container.db env, in plaintext"; fi
