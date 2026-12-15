@@ -1,0 +1,45 @@
+name: publish-lab-02
+
+on:
+  push:
+    paths:
+      - "lab-02/**"
+      - ".github/workflows/publish-lab-02.yml"
+  pull_request:
+    paths:
+      - "lab-02/**"
+      - ".github/workflows/publish-lab-02.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/_build-and-test.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      python-version: "3.12"
+      image: ghcr.io/${{ github.repository_owner }}/catshop
+      lab-path: lab-02
+      push: ${{ github.event_name == 'push' }}
+
+  dockerhub:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Pull the image by digest
+        env:
+          IMAGE_REF: ${{ needs.build.outputs.image-ref }}
+        run: docker pull "$IMAGE_REF"
+      - name: Log in to Docker Hub
+        run: echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login --username "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+      - name: Publish the same image to Docker Hub
+        env:
+          IMAGE_REF: ${{ needs.build.outputs.image-ref }}
+          HUB_REF: ${{ secrets.DOCKERHUB_USERNAME }}/catshop:${{ github.sha }}
+        run: |
+          docker tag "$IMAGE_REF" "$HUB_REF"
+          docker push "$HUB_REF"

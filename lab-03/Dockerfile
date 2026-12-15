@@ -1,4 +1,4 @@
-FROM python:3.12 AS build
+FROM python:3.12-slim AS build
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 COPY requirements.txt .

@@ -12,6 +12,9 @@ on:
       lab-path:
         type: string
         required: true
+      push:
+        type: boolean
+        default: true
     outputs:
       digest:
         value: ${{ jobs.build.outputs.digest }}
@@ -60,15 +63,16 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ${{ inputs.lab-path }}
-          push: true
+          push: ${{ inputs.push }}
           tags: ${{ inputs.image }}:${{ github.sha }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha,scope=catshop-lab03
-          cache-to: type=gha,mode=max,scope=catshop-lab03
+          cache-from: type=gha,scope=catshop-${{ inputs.lab-path }}
+          cache-to: type=gha,mode=max,scope=catshop-${{ inputs.lab-path }}
 
       - name: Show the digest
+        if: inputs.push
         env:
           IMAGE_REF: ${{ inputs.image }}@${{ steps.push.outputs.digest }}
         run: echo "$IMAGE_REF" | tee -a "$GITHUB_STEP_SUMMARY"
