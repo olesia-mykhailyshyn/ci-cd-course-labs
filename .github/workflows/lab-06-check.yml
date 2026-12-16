@@ -1,0 +1,65 @@
+name: lab 6 · checks
+
+on:
+  push:
+    branches: [main]
+    paths: ["lab-05/**", "lab-06/**", ".github/workflows/lab-06*.yml"]
+  pull_request:
+    paths: ["lab-05/**", "lab-06/**", ".github/workflows/lab-06*.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  files:
+    name: "section · files"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: kse-ci-cd-basics-course/catshop-grader/lab-06@v1
+        with:
+          section: files
+          path: lab-05
+
+  live:
+    name: "section · live"
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: kse-ci-cd-basics-course/catshop-grader/lab-06@v1
+        with:
+          section: live
+
+  platform:
+    name: "section · platform"
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      # the platform scrapes every 30s and hides the newest 30s
+      - name: give the platform a scrape and its latency offset
+        run: sleep 75
+      - uses: kse-ci-cd-basics-course/catshop-grader/lab-06@v1
+        with:
+          section: platform
+
+  logs:
+    name: "section · logs"
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+          wait_for_slot: "false"   # reading logs is not a deployment
+      - uses: kse-ci-cd-basics-course/catshop-grader/lab-06@v1
+        env:
+          DOCKER_HOST: ${{ steps.cert.outputs.docker_host }}
+        with:
+          section: logs
+          login: ${{ steps.cert.outputs.login }}

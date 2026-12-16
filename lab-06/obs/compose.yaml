@@ -1,0 +1,26 @@
+# docker compose up; Grafana on :3000, vmui on :8428/vmui/
+name: lab06-obs
+
+services:
+  platform:
+    image: victoriametrics/victoria-metrics:v1.157.0
+    command:
+      - -promscrape.config=/etc/vm/scrape.yml
+      - -storageDataPath=/vm
+      - -retentionPeriod=7d
+      - -search.latencyOffset=5s   # must be >= scrape_interval, default 30s hides new data
+    volumes:
+      - ./scrape.yml:/etc/vm/scrape.yml:ro
+    ports: ["8428:8428"]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    depends_on: [platform]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"   # laptop only
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_USERS_DEFAULT_THEME: light
+    volumes:
+      - ./grafana:/etc/grafana/provisioning/datasources:ro
+    ports: ["3000:3000"]
