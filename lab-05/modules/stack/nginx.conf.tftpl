@@ -7,6 +7,16 @@ upstream app_copies {
 server {
     listen 80;
 
+%{ for i, host in hosts ~}
+    location = /metrics/${i} {
+        proxy_pass http://${host}:8080/metrics;
+    }
+
+%{ endfor ~}
+    location /metrics {
+        return 404;
+    }
+
     location / {
         proxy_pass http://app_copies;
         proxy_next_upstream error timeout http_502 http_503 http_504;
