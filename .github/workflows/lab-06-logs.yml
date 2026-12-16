@@ -1,0 +1,41 @@
+name: lab 6 edge log
+
+on:
+  workflow_dispatch:
+    inputs:
+      path:
+        description: "the path to look for in the front door's access log"
+        type: string
+        default: /integration/metrics/0
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+          wait_for_slot: "false"
+
+      - name: one hit from the internet, through Caddy
+        env:
+          URL: ${{ steps.cert.outputs.url }}
+          P: ${{ inputs.path }}
+        run: curl -s -o /dev/null -w "%{http_code}\n" -A "browser-hit-from-the-runner" "${URL%/}$P"
+
+      - name: the front door's last lines for that path
+        env:
+          P: ${{ inputs.path }}
+        run: |
+          sleep 35
+          docker logs --since 10m catshop-edge > /tmp/edge.log 2>&1
+          echo "the scraper:"
+          grep -F "GET $P " /tmp/edge.log | grep -v browser-hit | tail -2
+          echo "the internet:"
+          grep -F "GET $P " /tmp/edge.log | grep browser-hit | tail -1
