@@ -1,0 +1,10 @@
+groups:
+  - name: catshop
+    rules:
+      - alert: CatshopServing5xx
+        expr: sum by (env) (rate(app_errors_total[1m])) > 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $labels.env }} is answering 5xx: {{ $value | printf \"%.3f\" }} per second for a minute"

@@ -1,4 +1,4 @@
-# docker compose up; Grafana on :3000, vmui on :8428/vmui/
+# docker compose up; Grafana on :3000, vmui on :8428/vmui/, vmalert on :8880
 name: lab06-obs
 
 services:
@@ -13,6 +13,18 @@ services:
       - ./scrape.yml:/etc/vm/scrape.yml:ro
     ports: ["8428:8428"]
 
+  alerts:
+    image: victoriametrics/vmalert:v1.157.0
+    depends_on: [platform]
+    command:
+      - -datasource.url=http://platform:8428
+      - -rule=/etc/vmalert/alerts.yml
+      - -evaluationInterval=15s
+      - -notifier.blackhole
+    volumes:
+      - ../alerts.yml:/etc/vmalert/alerts.yml:ro
+    ports: ["8880:8880"]
+
   grafana:
     image: grafana/grafana:11.4.0
     depends_on: [platform]
@@ -22,5 +34,6 @@ services:
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
       GF_USERS_DEFAULT_THEME: light
     volumes:
-      - ./grafana:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
     ports: ["3000:3000"]
