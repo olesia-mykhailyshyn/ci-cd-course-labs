@@ -5,3 +5,8 @@ __pycache__/
 data/
 *.dump
 .DS_Store
+.terraform/
+*.tfstate
+*.tfstate.backup
+tfplan
+.pytest_cache/

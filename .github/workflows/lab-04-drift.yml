@@ -30,18 +30,21 @@ jobs:
         with:
           signer: https://grizik.tech
 
-      - name: mint the state credential
-        run: |
-          set -euo pipefail
-          tok=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=catshop-tfstate" | jq -r .value)
-          [ -n "$tok" ] && [ "$tok" != null ] || { echo "no OIDC token"; exit 1; }
-          echo "::add-mask::$tok"
-          echo "TF_HTTP_USERNAME=oidc" >> "$GITHUB_ENV"
-          echo "TF_HTTP_PASSWORD=$tok" >> "$GITHUB_ENV"
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-04
 
       - name: terraform init
-        run: terraform init -no-color
+        env:
+          ADDRESS: ${{ steps.state.outputs.address }}
+          LOCK: ${{ steps.state.outputs.lock_address }}
+        run: |
+          terraform init -no-color -reconfigure \
+            -backend-config="address=$ADDRESS" \
+            -backend-config="lock_address=$LOCK" \
+            -backend-config="unlock_address=$LOCK"
 
       - name: stop one web copy behind terraform's back
         env:
