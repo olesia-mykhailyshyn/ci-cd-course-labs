@@ -16,6 +16,10 @@ provider "docker" {
   host = var.docker_host
 }
 
+locals {
+  db_password_file = "/run/secrets/db_password"
+}
+
 resource "random_password" "db" {
   length  = 20
   special = false
@@ -47,8 +51,13 @@ resource "docker_container" "db" {
   env = [
     "POSTGRES_DB=catshop",
     "POSTGRES_USER=catshop",
-    "POSTGRES_PASSWORD=${random_password.db.result}",
+    "POSTGRES_PASSWORD_FILE=${local.db_password_file}",
   ]
+
+  upload {
+    content = random_password.db.result
+    file    = local.db_password_file
+  }
 
   volumes {
     volume_name    = docker_volume.db_data.name
