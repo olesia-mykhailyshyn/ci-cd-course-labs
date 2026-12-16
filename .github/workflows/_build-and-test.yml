@@ -65,6 +65,7 @@ jobs:
           context: ${{ inputs.lab-path }}
           push: ${{ inputs.push }}
           tags: ${{ inputs.image }}:${{ github.sha }}
+          build-args: GIT_SHA=${{ github.sha }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

@@ -1,0 +1,235 @@
+name: lab 5
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lab-05/**"
+      - ".github/workflows/lab-05.yml"
+      - ".github/workflows/_build-and-test.yml"
+      - ".github/workflows/_qa.yml"
+      - ".github/actions/**"
+  pull_request:
+    paths:
+      - "lab-05/**"
+      - ".github/workflows/lab-05.yml"
+      - ".github/workflows/_build-and-test.yml"
+      - ".github/workflows/_qa.yml"
+      - ".github/actions/**"
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Roll back: deploy this ghcr.io/...@sha256:... instead of building"
+        type: string
+        default: ""
+      clear_space:
+        description: "Remove every container in my space before edge is applied"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-05-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+  TF_CLI_ARGS_plan: -parallelism=4
+  TF_CLI_ARGS_apply: -parallelism=4
+  APPLY: ${{ github.event_name != 'pull_request' }}
+  BASE_URL: https://grizik.tech/${{ github.repository_owner }}
+
+jobs:
+  build:
+    if: inputs.image == ''
+    uses: ./.github/workflows/_build-and-test.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      python-version: "3.12"
+      image: ghcr.io/${{ github.repository_owner }}/catshop
+      lab-path: lab-05/app
+      push: ${{ github.event_name != 'pull_request' }}
+
+  resolve:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.pin.outputs.image }}
+      digest: ${{ steps.pin.outputs.digest }}
+    steps:
+      - id: pin
+        env:
+          ROLLBACK: ${{ inputs.image }}
+          REPO: ghcr.io/${{ github.repository_owner }}/catshop
+          BUILT: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ROLLBACK" ]; then
+            image="$ROLLBACK"
+            echo "::notice title=Rollback::nothing is built, deploying $image"
+          elif [ -n "$BUILT" ]; then
+            image="$REPO@$BUILT"
+          else
+            image="$REPO@sha256:$(printf '0%.0s' $(seq 64))"
+            echo "::notice title=Plan only::the pull request built no image, planning with a placeholder digest"
+          fi
+          case "$image" in
+            "$REPO"@sha256:*) ;;
+            *) echo "::error::only $REPO can be deployed: $image"; exit 1 ;;
+          esac
+          echo "${image#*@}" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "::error::not a digest: $image"; exit 1; }
+          if [ "$APPLY" = true ]; then
+            docker manifest inspect "$image" > /dev/null && echo "$image is in the registry"
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=${image#*@}" >> "$GITHUB_OUTPUT"
+          echo "### deploying \`$image\`" >> "$GITHUB_STEP_SUMMARY"
+
+  edge:
+    needs: resolve
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-edge
+
+      - name: clear my space
+        if: inputs.clear_space
+        run: |
+          ids=$(docker ps -aq)
+          if [ -n "$ids" ]; then docker rm -f $ids; else echo "nothing to clear"; fi
+
+      - uses: ./.github/actions/terraform-deploy
+        with:
+          dir: lab-05/edge
+          address: ${{ steps.state.outputs.address }}
+          lock-address: ${{ steps.state.outputs.lock_address }}
+          apply: ${{ env.APPLY }}
+          url: ${{ env.BASE_URL }}
+
+  integration:
+    needs: [resolve, edge]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.edge.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      deployments: write
+    environment:
+      name: integration
+      url: ${{ env.BASE_URL }}/integration/
+    env:
+      TF_VAR_image: ${{ needs.resolve.outputs.image }}
+      TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-integration
+
+      - uses: ./.github/actions/terraform-deploy
+        env:
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+          TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
+        with:
+          dir: lab-05/envs/integration
+          address: ${{ steps.state.outputs.address }}
+          lock-address: ${{ steps.state.outputs.lock_address }}
+          apply: ${{ env.APPLY }}
+          url: ${{ env.BASE_URL }}/integration
+          digest: ${{ needs.resolve.outputs.digest }}
+
+  qa:
+    needs: [resolve, integration]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.integration.result == 'success' }}
+    uses: ./.github/workflows/_qa.yml
+    with:
+      image-ref: ${{ needs.resolve.outputs.image }}
+      base-url: https://grizik.tech/${{ github.repository_owner }}/integration
+      suite: lab-05/qa
+      profiles: '["integration"]'
+
+  prod:
+    needs: [resolve, integration, qa]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.integration.result == 'success' && needs.qa.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      deployments: write
+    environment:
+      name: prod
+      url: ${{ env.BASE_URL }}/prod/
+    env:
+      TF_VAR_image: ${{ needs.resolve.outputs.image }}
+      TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-prod
+
+      - uses: ./.github/actions/terraform-deploy
+        env:
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+          TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
+        with:
+          dir: lab-05/envs/prod
+          address: ${{ steps.state.outputs.address }}
+          lock-address: ${{ steps.state.outputs.lock_address }}
+          apply: ${{ env.APPLY }}
+          url: ${{ env.BASE_URL }}/prod
+          digest: ${{ needs.resolve.outputs.digest }}

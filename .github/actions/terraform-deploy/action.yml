@@ -1,0 +1,67 @@
+name: terraform-deploy
+description: Init one Terraform root against its remote state, plan it, apply it when asked, and wait until it answers.
+
+inputs:
+  dir:
+    description: The Terraform root to run.
+    required: true
+  address:
+    description: The state address, from catshop-state.
+    required: true
+  lock-address:
+    description: The state lock address, from catshop-state.
+    required: true
+  apply:
+    description: "'true' applies the plan; anything else only plans."
+    default: "false"
+  url:
+    description: The URL that must answer /health once applied.
+    default: ""
+  digest:
+    description: When set, /version at url must report this digest.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: terraform init
+      shell: bash
+      working-directory: ${{ inputs.dir }}
+      env:
+        ADDRESS: ${{ inputs.address }}
+        LOCK_ADDRESS: ${{ inputs.lock-address }}
+      run: |
+        terraform init -no-color -reconfigure \
+          -backend-config="address=$ADDRESS" \
+          -backend-config="lock_address=$LOCK_ADDRESS" \
+          -backend-config="unlock_address=$LOCK_ADDRESS"
+
+    - name: terraform plan
+      shell: bash
+      working-directory: ${{ inputs.dir }}
+      run: terraform plan -no-color -lock-timeout=5m -out=tfplan
+
+    - name: terraform apply
+      if: inputs.apply == 'true'
+      shell: bash
+      working-directory: ${{ inputs.dir }}
+      run: terraform apply -no-color -lock-timeout=5m tfplan
+
+    - name: wait until it answers
+      if: inputs.apply == 'true' && inputs.url != ''
+      shell: bash
+      env:
+        URL: ${{ inputs.url }}
+        DIGEST: ${{ inputs.digest }}
+      run: |
+        for i in $(seq 1 60); do
+          code=$(curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Connection: close' "$URL/health" || true)
+          if [ "$code" = 200 ]; then
+            if [ -z "$DIGEST" ]; then echo "$URL/health answered 200 after $i tries"; exit 0; fi
+            running=$(curl -s -m 5 "$URL/version" | jq -r .digest || true)
+            if [ "$running" = "$DIGEST" ]; then echo "$URL answers and runs $running"; exit 0; fi
+          fi
+          sleep 3
+        done
+        echo "::error::$URL did not answer with the expected digest"
+        exit 1
