@@ -2,10 +2,15 @@ global:
   scrape_interval: 5s
   scrape_timeout: 3s
 
+# one target per copy, through the local lab-05 stack on 18088, the same paths the course scrapes
 scrape_configs:
-  - job_name: my-app
+  - job_name: catshop-copy-0
+    metrics_path: /integration/metrics/0
     static_configs:
-      - targets: ["host.docker.internal:8000"]   # on Linux add extra_hosts host-gateway
-        labels:
-          env: local
-
+      - targets: ["host.docker.internal:18088"]   # on Linux add extra_hosts host-gateway
+        labels: { env: integration, copy: "0" }
+  - job_name: catshop-copy-1
+    metrics_path: /integration/metrics/1
+    static_configs:
+      - targets: ["host.docker.internal:18088"]
+        labels: { env: integration, copy: "1" }
