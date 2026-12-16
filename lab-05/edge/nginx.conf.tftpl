@@ -8,6 +8,16 @@ server {
         return 200 "ok\n";
     }
 
+    location ~ ^/(${join("|", envs)})/metrics(/.*)?$ {
+        # Caddy adds X-Forwarded-For to every request from the internet; the scraper's loopback request has none
+        if ($http_x_forwarded_for != "") {
+            return 403;
+        }
+        set $env_proxy catshop-$1-proxy;
+        rewrite ^/[^/]+/(.*)$ /$1 break;
+        proxy_pass http://$env_proxy:80;
+    }
+
 %{ for env in envs ~}
     location /${env}/ {
         set $env_proxy catshop-${env}-proxy;
