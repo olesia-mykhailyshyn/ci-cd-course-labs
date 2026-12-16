@@ -6,6 +6,15 @@ on:
       image-ref:
         type: string
         required: true
+      base-url:
+        type: string
+        default: ""
+      suite:
+        type: string
+        default: lab-03/qa
+      profiles:
+        type: string
+        default: '["default", "partner"]'
 
 jobs:
   qa:
@@ -13,13 +22,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [default, partner]
+        profile: ${{ fromJSON(inputs.profiles) }}
     env:
       QA_IMAGE: ${{ inputs.image-ref }}
       QA_PROFILE: ${{ matrix.profile }}
-      QA_BASE_URL: http://localhost:8080
+      QA_BASE_URL: ${{ inputs.base-url || 'http://localhost:8080' }}
       COMPOSE_PROFILES: ${{ matrix.profile == 'partner' && 'partner' || '' }}
       STACK: lab-03/qa/compose.qa.yaml
+      ON_RUNNER: ${{ inputs.base-url == '' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -31,16 +41,18 @@ jobs:
         run: pip install -r lab-03/requirements-dev.txt requests==2.32.3
 
       - name: Pull the image by digest
+        if: env.ON_RUNNER == 'true'
         run: docker pull "$QA_IMAGE"
 
       - name: Start the QA stack
+        if: env.ON_RUNNER == 'true'
         run: docker compose -f "$STACK" up -d --wait
 
       - name: Run the QA suite
-        run: python -m pytest lab-03/qa -q --junitxml="qa-report-${{ matrix.profile }}.xml"
+        run: python -m pytest "${{ inputs.suite }}" -q --junitxml="qa-report-${{ matrix.profile }}.xml"
 
       - name: Show the app log
-        if: failure()
+        if: failure() && env.ON_RUNNER == 'true'
         run: docker compose -f "$STACK" logs app
 
       - name: Upload the report
@@ -51,5 +63,5 @@ jobs:
           path: qa-report-${{ matrix.profile }}.xml
 
       - name: Stop the QA stack
-        if: always()
+        if: always() && env.ON_RUNNER == 'true'
         run: docker compose -f "$STACK" down -v

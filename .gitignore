@@ -9,5 +9,4 @@ data/
 *.tfstate
 *.tfstate.backup
 tfplan
-.terraform.lock.hcl
 .pytest_cache/
