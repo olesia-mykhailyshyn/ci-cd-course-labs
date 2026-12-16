@@ -1,4 +1,5 @@
 import importlib
+import json
 
 import pytest
 
@@ -48,3 +49,49 @@ def test_config_hash_ignores_the_environment_name(monkeypatch):
     one = load(monkeypatch, APP_ENV="integration").get("/ready").get_json()["config"]
     two = load(monkeypatch, APP_ENV="prod").get("/ready").get_json()["config"]
     assert one == two
+
+
+def test_metrics_are_exposed(client):
+    client.get("/cats")
+    body = client.get("/metrics").data.decode()
+    assert 'app_requests_total{route="/cats",status="200"} 1.0' in body
+    assert "app_request_seconds_bucket" in body
+    assert "app_errors_total 0.0" in body
+
+
+def test_request_id_is_kept_or_made_up(client):
+    assert client.get("/health", headers={"X-Request-ID": "abc-123"}).headers["X-Request-ID"] == "abc-123"
+    assert len(client.get("/health").headers["X-Request-ID"]) == 32
+
+
+def test_unknown_path_is_404_and_unmatched(client):
+    assert client.get("/nope/7").status_code == 404
+    body = client.get("/metrics").data.decode()
+    assert 'route="unmatched",status="404"' in body
+    assert "app_errors_total 0.0" in body
+
+
+def test_a_500_moves_the_error_counter(client):
+    assert client.get("/boom").status_code == 500
+    assert "app_errors_total 1.0" in client.get("/metrics").data.decode()
+
+
+def test_every_log_line_is_json(client, capsys):
+    client.get("/cats", headers={"X-Request-ID": "rid-1"})
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    records = [json.loads(line) for line in lines]
+    assert [r["request_id"] for r in records] == ["rid-1", "rid-1"]
+    assert {"level", "message"} <= set(records[0])
+
+
+def test_a_bad_page_is_the_callers_error(client):
+    assert client.get("/cats?page=abc").status_code == 400
+    assert "app_errors_total 0.0" in client.get("/metrics").data.decode()
+
+
+def test_no_500_on_purpose_in_prod(monkeypatch):
+    assert load(monkeypatch, APP_ENV="prod").get("/boom").status_code == 404
+
+
+def test_a_long_request_id_is_cut(client):
+    assert len(client.get("/health", headers={"X-Request-ID": "x" * 5000}).headers["X-Request-ID"]) == 64
