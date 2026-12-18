@@ -12,6 +12,7 @@ Each: what we chose, what we rejected, what it costs. Accepted 2026-11-28.
 - **Chose:** `docker_container.web` with `count = var.replicas`, named `catshop-web-${count.index}`. The default was 2; the "raise it to three" bonus (#5) made it 3, and that is what runs now.
 - **Rejected:** two near-identical blocks. Raising to three would then mean editing the file twice, and the grader checks for `count`.
 - **Price:** an apply with no `TF_VAR_replicas` starts three copies, one more than the lab asks for. Three nginx copies cost a few MB of the 512 MB.
+- **Fixed after review:** the default is 2 again, and the three-copy bonus is a run with `-var replicas=3`.
 
 ## ADR-03 · The proxy config is generated; the web config is static
 
